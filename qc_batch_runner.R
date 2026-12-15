@@ -424,8 +424,13 @@ if (!"use_hashtag" %in% colnames(samples)) {
 }
 
 # ── Merge helper ──────────────────────────────────────────────────────────────
+# A single hashtagged library is merged so its HTO identities act as samples.
+merge_eligible <- function(samples_df) {
+  nrow(samples_df) >= 2L || (nrow(samples_df) == 1L && isTRUE(samples_df$use_hashtag[[1L]]))
+}
+
 merge_sample_rds <- function(samples_df, output_dir) {
-  if (nrow(samples_df) < 2L) {
+  if (!merge_eligible(samples_df)) {
     message("merge_only requested, but fewer than 2 samples were provided; skipping merge.")
     return(invisible(FALSE))
   }
@@ -462,13 +467,22 @@ merge_sample_rds <- function(samples_df, output_dir) {
     obj
   })
 
-  merged_obj <- merge(
-    obj_list[[1L]],
-    y = obj_list[-1L],
-    add.cell.ids = samples_df$sample_name,
-    project = "merged_QC",
-    merge.data = TRUE
-  )
+  if (length(obj_list) == 1L) {
+    merged_obj <- obj_list[[1L]]
+    Project(merged_obj) <- "merged_QC"
+    hto_ids <- unique(as.character(merged_obj$sample_name[!is.na(merged_obj$sample_name)]))
+    if (length(hto_ids) < 2L) {
+      stop("Single hashtagged library yielded fewer than 2 HTO identities; cannot integrate.", call. = FALSE)
+    }
+  } else {
+    merged_obj <- merge(
+      obj_list[[1L]],
+      y = obj_list[-1L],
+      add.cell.ids = samples_df$sample_name,
+      project = "merged_QC",
+      merge.data = TRUE
+    )
+  }
   validate_marker_groups(merged_obj@meta.data)
 
   merged_rds <- file.path(output_dir, "merged_QC.rds")
@@ -592,7 +606,7 @@ if (isTRUE(opt$merge_only)) {
   dir.create(opt$output_dir, showWarnings = FALSE, recursive = TRUE)
   dir.create(file.path(opt$output_dir, "chunk_logs"), showWarnings = FALSE, recursive = TRUE)
   merge_ok <- merge_sample_rds(samples, opt$output_dir)
-  if (isTRUE(merge_ok) && nrow(samples) > 1L) {
+  if (isTRUE(merge_ok)) {
     message(strrep("-", 60))
     render_merge_rmd(opt$output_dir, opt$merge_template)
     if (isTRUE(opt$run_integration)) {
@@ -778,7 +792,7 @@ if (nrow(failed) > 0) {
 # ── Merge all per-sample Seurat objects when more than one sample was rendered ─
 # Only attempt merge when processing the full sample sheet (not a single-sample run)
 # and only when every sample succeeded.
-if (is.null(opt$sample_name) && nrow(samples) > 1L && nrow(failed) == 0L) {
+if (is.null(opt$sample_name) && merge_eligible(samples) && nrow(failed) == 0L) {
   if (isTRUE(opt$skip_merge)) {
     message(strrep("-", 60))
     message("Skipping merge and merge report because --skip_merge is TRUE.")

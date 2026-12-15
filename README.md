@@ -367,8 +367,10 @@ processed one at a time. To parallelise per-sample QC on a single machine,
 set `--ncores` to a value greater than 1.
 
 When running the full sample sheet with more than one sample, merge is
-performed automatically after all samples complete successfully. To skip this,
-set `--skip_merge TRUE`.
+performed automatically after all samples complete successfully. A single
+library with `use_hashtag` TRUE is also merged, so its demultiplexed HTO
+identities serve as samples (at least 2 are required). To skip this, set
+`--skip_merge TRUE`.
 
 To run the optional post-merge integration report template (`integrate_RNA.Rmd`)
 after a successful merge, set `--run_integration TRUE`. The integration level

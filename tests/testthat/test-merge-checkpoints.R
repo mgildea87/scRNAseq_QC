@@ -202,6 +202,50 @@ testthat::test_that("ordinary and merge-only runs retain distinct HTO replicates
   testthat::expect_match(paste(output, collapse = "\n"), "Invalid use_hashtag value")
 })
 
+testthat::test_that("single hashtagged library merges only with two HTO identities", {
+  testthat::skip_if_not_installed("Seurat")
+  testthat::skip_if_not_installed("rmarkdown")
+  testthat::skip_if_not(rmarkdown::pandoc_available())
+  work <- tempfile("single-hashtag-merge-")
+  dir.create(work)
+  sheet_path <- file.path(work, "samples.csv")
+  write_transposed_sample_sheet(sheet_path, "A")
+  sheet <- read.csv(sheet_path, colClasses = "character", check.names = FALSE)
+  sheet[sheet$field == "use_hashtag", "A"] <- "TRUE"
+  write.csv(sheet, sheet_path, row.names = FALSE, na = "NA")
+
+  merge_template <- file.path(work, "merge.Rmd")
+  writeLines(c("---", "output: html_document", "---", "Merged."), merge_template)
+  runner <- file.path(repo_root, "qc_batch_runner.R")
+  run_merge <- function(output_dir, hto_ids) {
+    dir.create(output_dir)
+    object <- Seurat::CreateSeuratObject(Matrix::Matrix(
+      matrix(1, nrow = 2, ncol = length(hto_ids),
+             dimnames = list(c("g1", "g2"), paste0("cell", seq_along(hto_ids)))),
+      sparse = TRUE))
+    object$HTO_sample <- hto_ids
+    object$replicate_id <- paste("A", hto_ids, sep = "_")
+    saveRDS(object, file.path(output_dir, "A_QC.rds"))
+    args <- c("--vanilla", shQuote(runner), "--sample_sheet", shQuote(sheet_path),
+              "--output_dir", shQuote(output_dir), "--merge_template", shQuote(merge_template),
+              "--merge_only", "TRUE")
+    suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), args,
+                             stdout = TRUE, stderr = TRUE))
+  }
+
+  output <- run_merge(file.path(work, "two-ids"), c("tag1", "tag2"))
+  status <- attr(output, "status")
+  testthat::expect_true(is.null(status) || status == 0L, info = paste(output, collapse = "\n"))
+  merged <- readRDS(file.path(work, "two-ids", "merged_QC.rds"))
+  testthat::expect_identical(sort(unique(merged$sample_name)), c("tag1", "tag2"))
+  testthat::expect_identical(unique(merged$library_id), "A")
+
+  output <- run_merge(file.path(work, "one-id"), c("tag1", "tag1"))
+  testthat::expect_false(is.null(attr(output, "status")))
+  testthat::expect_match(paste(output, collapse = "\n"), "fewer than 2 HTO identities")
+  testthat::expect_false(file.exists(file.path(work, "one-id", "merged_QC.rds")))
+})
+
 testthat::test_that("all marker reports use the marker sample grouping", {
   for (file in c("merge_analysis.Rmd", "integrate_RNA.Rmd")) {
     lines <- readLines(file.path(repo_root, file), warn = FALSE)
