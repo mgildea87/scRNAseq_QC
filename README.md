@@ -45,9 +45,9 @@ GitHub repository: https://github.com/mgildea87/scRNAseq_QC
 
 ### `integrate_RNA.Rmd` (optional post-merge integration)
 
-- Load `merged_QC.rds` and validate required integration grouping metadata (`Batch` or `Sample` level)
+- Load `merged_QC.rds` and validate required integration grouping metadata (`hash-tag` = `replicate_id`, `sample` = `library_id`, or `batch` = `batch`); cells missing the grouping column stop the run
 - RNA integration workflow: split assay layers by integration group, normalize, find variable features, scale, PCA, RPCA integration, neighbors, clustering, UMAP
-- SCT integration workflow: apply `SCTransform`, split SCT layers by integration group, PCA, RPCA integration, neighbors, clustering, UMAP
+- SCT integration workflow: rebuild `SCTransform` (`vst.flavor = "v2"`) separately for each integration group, then PCA, RPCA integration, neighbors, clustering, UMAP. Sample QC and the merge SCT analysis keep per-library SCT models, even when `hash-tag` is used for integration
 - Save the integrated object (`integrated.rds`, containing RNA, SCT, RPCA and Harmony results)
 - Plot integrated UMAPs colored by sample, batch, and integrated cluster IDs (RNA and SCT)
 - Compute and visualize cluster abundance distributions across samples and batches (RNA and SCT integrated clusters)
@@ -374,7 +374,7 @@ identities serve as samples (at least 2 are required). To skip this, set
 
 To run the optional post-merge integration report template (`integrate_RNA.Rmd`)
 after a successful merge, set `--run_integration TRUE`. The integration level
-defaults to `Sample`; pass `--integration_level Batch` to use batch grouping.
+defaults to `Sample`; pass `--integration_level hash-tag` to integrate per hashtag, or `--integration_level Batch` to use batch grouping. Every integration method (RNA, SCT, Harmony) uses the selected level.
 
 ```bash
 bash /path/to/templates/QC/run_qc_batch_local.sh \
@@ -485,7 +485,7 @@ existing `<sample_name>_QC.rds` files, pass `--merge_only TRUE`.
 
 To run the optional integration report after merge in the merge job, pass
 `--run_integration TRUE`. The integration level defaults to `Sample`; pass
-`--integration_level Batch` to use batch grouping.
+`--integration_level hash-tag` to integrate per hashtag, or `--integration_level Batch` to use batch grouping.
 
 This also works with `--merge_only TRUE`: integration will run after merge,
 but only when merge succeeds and the sample sheet contains at least 2 samples.
@@ -513,7 +513,7 @@ Each job writes its log to `<output_dir>/logs/QC_<sample_name>_<jobid>.log`.
 | `--merge_only` | `FALSE` | Skip per-sample QC jobs and submit only merge/report generation from existing per-sample RDS files |
 | `--skip_merge` | `FALSE` | Skip the post-sample merge step (`merged_QC.rds` and `merge_analysis.html`) |
 | `--run_integration` | `FALSE` | Run optional post-merge integration report (`integrate_RNA.Rmd`); works with `--merge_only TRUE` after successful merge (requires at least 2 samples) |
-| `--integration_level` | `Sample` | Integration grouping level: `Batch` or `Sample` |
+| `--integration_level` | `Sample` | Integration grouping level: `hash-tag` (`replicate_id`), `sample` (`library_id`), or `Batch` (`batch`) |
 | `--integration_only` | `FALSE` | Skip sample QC and merge; run only `integrate_RNA.Rmd` using existing `merged_QC.rds` |
 | `--node_type` | `cpu_short` | SLURM partition to request for all jobs |
 | `--time` | `2:00:00` | Wall time per job — max on `cpu_short` is `12:00:00` |
@@ -522,9 +522,9 @@ Each job writes its log to `<output_dir>/logs/QC_<sample_name>_<jobid>.log`.
 
 Valid combinations:
 
-- `--merge_only TRUE --run_integration TRUE [--integration_level Batch|Sample]`: runs merge from existing per-sample RDS files, then runs integration if merge succeeds (requires at least 2 samples in the sample sheet); the level defaults to `Sample`.
+- `--merge_only TRUE --run_integration TRUE [--integration_level hash-tag|sample|Batch]`: runs merge from existing per-sample RDS files, then runs integration if merge succeeds (requires at least 2 samples in the sample sheet); the level defaults to `Sample`.
 - `--merge_only TRUE`: runs merge/report generation only from existing per-sample RDS files.
-- `--integration_only TRUE [--integration_level Batch|Sample]`: skips sample QC and merge, runs integration from an existing `merged_QC.rds`; the level defaults to `Sample`.
+- `--integration_only TRUE [--integration_level hash-tag|sample|Batch]`: skips sample QC and merge, runs integration from an existing `merged_QC.rds`; the level defaults to `Sample`.
 - `--skip_merge TRUE`: runs per-sample QC jobs only and does not submit a merge job.
 
 Invalid combinations:

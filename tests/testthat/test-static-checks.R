@@ -102,7 +102,7 @@ testthat::test_that("named graphs and cluster columns work with Seurat", {
   testthat::expect_true("RNA_sample_clusters" %in% colnames(obj@meta.data))
 })
 
-testthat::test_that("integration level defaults to Sample and accepts Batch", {
+testthat::test_that("integration level defaults to Sample and accepts Batch and Hash-tag", {
   runner_expressions <- parse(file.path(repo_root, "qc_batch_runner.R"))
   parser_assignment <- Filter(function(expression) {
     is.call(expression) && identical(expression[[1L]], as.name("<-")) &&
@@ -117,6 +117,10 @@ testthat::test_that("integration level defaults to Sample and accepts Batch", {
   ))
   testthat::expect_identical(default_options$integration_level, "Sample")
   testthat::expect_identical(batch_options$integration_level, "Batch")
+  hashtag_options <- parser_environment$parse_cli_args(c(
+    "--run_integration", "TRUE", "--integration_level", "hash-tag"
+  ))
+  testthat::expect_identical(hashtag_options$integration_level, "Hash-tag")
 })
 
 testthat::test_that("SoupX runner option defaults off and rejects CellBender", {

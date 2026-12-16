@@ -42,7 +42,7 @@
 #                   (default: same directory as this script)
 #   --integration_only If TRUE, run only integration on an existing
 #                   merged_QC.rds (default: FALSE)
-#   --integration_level Integration grouping level: Batch or Sample (default: Sample)
+#   --integration_level Integration grouping level: hash-tag, sample, or batch (default: Sample)
 #   --use_cellbender If TRUE, prefer/require cellbender_filtered.h5 for
 #                   filtered input resolution (default: FALSE)
 #   --use_soupx    If TRUE, apply SoupX ambient RNA correction (default: FALSE)
@@ -74,7 +74,7 @@ print_usage_and_exit <- function(status = 0L) {
     "  --run_integration <TRUE/FALSE> Run integration and render integration report after successful merge [default: FALSE]\n",
     "  --integration_template <path> Path to integrate_RNA.Rmd [default: same dir as script]\n",
     "  --integration_only <TRUE/FALSE> Run only integration from existing merged_QC.rds [default: FALSE]\n",
-    "  --integration_level <Batch|Sample> Integration grouping level [default: Sample]\n",
+    "  --integration_level <hash-tag|sample|batch> Integration grouping level [default: Sample]\n",
     "  --use_cellbender <TRUE/FALSE> Use cellbender_filtered.h5 as filtered input [default: FALSE]\n",
     "  --use_soupx <TRUE/FALSE> Apply SoupX ambient RNA correction [default: FALSE]\n",
     "  --hto_method <HTODemux|hashedDrops> Hashtag demultiplexing method; sample-sheet hto_method row overrides [default: HTODemux]\n",
@@ -176,12 +176,13 @@ parse_cli_args <- function(args) {
     x_low <- tolower(x_chr)
     if (x_low == "batch") return("Batch")
     if (x_low == "sample") return("Sample")
+    if (x_low == "hash-tag") return("Hash-tag")
     NA_character_
   }
   defaults$integration_level <- normalize_integration_level(defaults$integration_level)
 
   if (isTRUE(defaults$run_integration) && is.na(defaults$integration_level)) {
-    stop("--integration_level must be Batch or Sample.", call. = FALSE)
+    stop("--integration_level must be hash-tag, sample, or batch.", call. = FALSE)
   }
 
   defaults

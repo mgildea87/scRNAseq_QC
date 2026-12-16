@@ -65,11 +65,12 @@ library(harmony)
 
 Parameter validation: check integration level and resolve output paths.
 ```{r validate-params-and-paths, warning=F, message=F}
-if (!params$integration_level %in% c('Batch', 'Sample')) {
-  stop("params$integration_level must be 'Batch' or 'Sample'.")
+integration_level_key <- tolower(params$integration_level)
+if (!integration_level_key %in% c('hash-tag', 'sample', 'batch')) {
+  stop("params$integration_level must be 'hash-tag', 'sample', or 'batch'.")
 }
 
-integration_group_column <- if (params$integration_level == 'Batch') 'batch' else 'sample_name'
+integration_group_column <- c('hash-tag' = 'replicate_id', 'sample' = 'library_id', 'batch' = 'batch')[[integration_level_key]]
 
 resolve_output_path <- function(path_val) {
   if (grepl('^/', path_val)) return(path_val)
@@ -138,6 +139,13 @@ if (length(malat1_feature) == 0L) malat1_feature <- NA_character_
 
 if (!integration_group_column %in% colnames(seurat@meta.data)) {
   stop('Missing integration metadata column: ', integration_group_column)
+}
+group_values <- seurat@meta.data[[integration_group_column]]
+if (anyNA(group_values)) {
+  stop('Cells lack integration metadata in column ', integration_group_column, '; use a different integration_level.', call. = FALSE)
+}
+if (length(unique(group_values)) < 2L) {
+  stop('Integration level ', params$integration_level, ' has fewer than 2 groups in column ', integration_group_column, '.', call. = FALSE)
 }
 ```
 
@@ -227,9 +235,22 @@ SCT integration workflow: apply SCTransform, perform rpca integration, and save.
 print(paste('Applying SCTransform and integrating SCT at level:', params$integration_level))
 options(future.globals.maxSize = 8000 * 1024^8)
 
-# Create a copy for SCT analysis
+# Rebuild SCT per integration group; the SCT assay from sample_QC is per library.
+rna_counts <- do.call(cbind, lapply(Layers(seurat[['RNA']], search = 'counts'), function(layer) {
+  LayerData(seurat, assay = 'RNA', layer = layer)
+}))
+rna_counts <- rna_counts[, colnames(seurat), drop = FALSE]
+group_cells <- split(colnames(seurat), seurat@meta.data[[integration_group_column]])
+sct_by_group <- lapply(group_cells, function(cells) {
+  sub <- CreateSeuratObject(counts = rna_counts[, cells, drop = FALSE], meta.data = seurat@meta.data[cells, , drop = FALSE])
+  sub <- SCTransform(sub, assay = 'RNA', new.assay.name = 'SCT', vst.flavor = 'v2', verbose = FALSE)
+  sub[['SCT']]
+})
+sct_combined <- Reduce(function(a, b) merge(a, b), sct_by_group)
+seurat[['SCT']] <- sct_combined
+
 DefaultAssay(seurat) <- "SCT"
-seurat <- RunPCA(seurat, assay = 'SCT', reduction.name = 'PCA_SCT_split', row.names(seurat@assays$SCT$scale.data))
+seurat <- RunPCA(seurat, assay = 'SCT', reduction.name = 'PCA_SCT_split', features = rownames(seurat@assays$SCT$scale.data))
 seurat <- IntegrateLayers(object = seurat, method = RPCAIntegration, orig.reduction = "PCA_SCT_split", new.reduction = "RPCA_SCT_integrated",verbose = FALSE, assay = 'SCT', normalization.method = "SCT")
 seurat <- FindNeighbors(seurat, reduction = "RPCA_SCT_integrated", dims = 1:30, assay = 'SCT', graph.name = c('SCT_rpca_nn', 'SCT_rpca_snn'))
 seurat <- FindClusters(seurat, graph.name = 'SCT_rpca_snn', resolution = 0.75, cluster.name = "SCT_rpca_clusters_0.75", algorithm = 4)

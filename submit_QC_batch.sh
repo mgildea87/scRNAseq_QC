@@ -20,7 +20,7 @@
 #   --merge_only  <TRUE/FALSE> skip per-sample QC and run merge_analysis from existing sample RDS files (default: FALSE)
 #   --skip_merge  <TRUE/FALSE> skip submitting merge job     (default: FALSE)
 #   --run_integration <TRUE/FALSE> render integrate_RNA.Rmd after merge (default: FALSE)
-#   --integration_level <Batch|Sample> integration level when integration runs (default: Sample)
+#   --integration_level <hash-tag|sample|batch> integration level when integration runs (default: Sample)
 #   --integration_only <TRUE/FALSE> run only integration from merged_QC.rds (default: FALSE)
 #   --use_cellbender <TRUE/FALSE> use cellbender_filtered.h5 as filtered input (default: FALSE)
 #   --use_soupx <TRUE/FALSE> apply SoupX ambient RNA correction (default: FALSE)
@@ -273,8 +273,10 @@ if [[ "${RUN_INTEGRATION}" == "TRUE" ]]; then
     INTEGRATION_LEVEL="Batch"
   elif [[ "${INTEGRATION_LEVEL_LOWER}" == "sample" ]]; then
     INTEGRATION_LEVEL="Sample"
+  elif [[ "${INTEGRATION_LEVEL_LOWER}" == "hash-tag" ]]; then
+    INTEGRATION_LEVEL="Hash-tag"
   else
-    echo "ERROR: --integration_level must be Batch or Sample." >&2
+    echo "ERROR: --integration_level must be hash-tag, sample, or batch." >&2
     exit 1
   fi
 fi
