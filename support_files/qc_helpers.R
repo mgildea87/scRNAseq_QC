@@ -200,6 +200,35 @@ dash_feature_names <- function(mat) {
   mat
 }
 
+# Removes all-zero, zero-variance, or zero-mean features; returns the kept matrix and a per-feature report.
+drop_empty_features <- function(mat, modality) {
+  n_cells <- ncol(mat)
+  feature_names <- rownames(mat)
+  all_zero <- Matrix::rowSums(mat != 0) == 0
+  row_means <- Matrix::rowMeans(mat)
+  row_var <- if (n_cells > 1L) {
+    (Matrix::rowSums(mat^2) - n_cells * row_means^2) / (n_cells - 1L)
+  } else {
+    rep(0, nrow(mat))
+  }
+  zero_var <- row_var <= 1e-12 * pmax(1, row_means^2)
+  mean_zero <- row_means == 0
+  reason <- ifelse(all_zero, 'all zero',
+                   ifelse(zero_var, 'zero variance',
+                          ifelse(mean_zero, 'mean zero', NA_character_)))
+  removed <- !is.na(reason)
+  if (all(removed)) {
+    stop(modality, ' matrix has no non-empty features after filtering.', call. = FALSE)
+  }
+  report <- data.frame(
+    feature = feature_names,
+    status = ifelse(removed, 'removed', 'kept'),
+    reason = reason,
+    stringsAsFactors = FALSE
+  )
+  list(matrix = mat[!removed, , drop = FALSE], report = report)
+}
+
 split_antibody_capture <- function(ab_matrix, feature_names, hto_features) {
   if (is.null(rownames(ab_matrix))) {
     stop("Antibody Capture matrix must have feature row names.", call. = FALSE)

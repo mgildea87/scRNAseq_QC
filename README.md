@@ -149,6 +149,18 @@ Set a threshold to `NA` (or omit its field row) to use the automatic default:
 - `max_percent_rbc`: no upper cap
 - `min_malat1`: 1
 
+#### Empty feature filtering (HTO and ADT)
+
+When HTOs or ADTs are read from a joint ADT matrix (or from separate HTO/ADT matrices), features are dropped if they:
+
+- have all-zero counts across cells (reason: `all zero`),
+- have zero variance (reason: `zero variance`), or
+- have a mean of zero (reason: `mean zero`).
+
+Reasons are assigned in that order, so each feature gets one label. The filter runs for every sample where HTOs are included, and for ADTs when ADT is enabled. Removed features are logged to the console and the progress log, and are listed as kept or removed in the HTML report.
+
+If an HTO is removed and its ID is listed in `hto_ids_to_keep`, the run stops with "Requested HTO IDs not found in the HTO assay". If every HTO is empty, the run stops.
+
 ### Example
 
 ```csv

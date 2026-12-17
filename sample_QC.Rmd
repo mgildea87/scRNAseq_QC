@@ -254,7 +254,8 @@ read_10x_assay_input <- function(input_path, label, feature_types) {
 # explicit hto_path/adt_path > native "Multiplexing Capture" (HTO only) >
 # split_antibody_capture() on "Antibody Capture".
 resolve_hto_adt <- function(input_path, label, want_hto, want_adt,
-                             hto_path, adt_path, feature_names, hto_features) {
+                             hto_path, adt_path, feature_names, hto_features,
+                             filter_empty = FALSE) {
   result <- list(hto = NULL, adt = NULL)
   if (!want_hto && !want_adt) return(result)
 
@@ -302,6 +303,18 @@ resolve_hto_adt <- function(input_path, label, want_hto, want_adt,
       '. Provide adt_path or ensure feature_reference.csv names include non-HTO Antibody Capture features.',
       call. = FALSE
     )
+  }
+
+  if (filter_empty) {
+    report <- NULL
+    for (modality in c('HTO', 'ADT')) {
+      key <- tolower(modality)
+      if (is.null(result[[key]])) next
+      filtered <- drop_empty_features(result[[key]], paste0(label, ' ', modality))
+      result[key] <- list(filtered$matrix)
+      report <- rbind(report, data.frame(modality = modality, filtered$report, stringsAsFactors = FALSE))
+    }
+    result$report <- report
   }
 
   result
@@ -358,6 +371,7 @@ soupx_uncorrected_counts <- NULL
 hto_matrix_filtered <- NULL
 adt_matrix_filtered <- NULL
 adt_matrix_raw      <- NULL
+feature_filter_report <- NULL
 raw_adt_path <- params$raw_adt_path
 if (is.na(raw_adt_path) || !nzchar(trimws(raw_adt_path))) raw_adt_path <- ''
 
@@ -366,10 +380,12 @@ if (isTRUE(params$use_hashtag) || isTRUE(params$use_adt)) {
     input_path = params$filtered_path, label = 'filtered',
     want_hto = isTRUE(params$use_hashtag), want_adt = isTRUE(params$use_adt),
     hto_path = params$hto_path, adt_path = params$adt_path,
-    feature_names = feature_reference_names, hto_features = params$hto_features
+    feature_names = feature_reference_names, hto_features = params$hto_features,
+    filter_empty = TRUE
   )
   hto_matrix_filtered <- filtered_hto_adt$hto
   adt_matrix_filtered <- filtered_hto_adt$adt
+  feature_filter_report <- filtered_hto_adt$report
 
   if (isTRUE(params$use_adt)) {
     # A blank override falls back to resolving ADT from the raw input matrix.
@@ -380,6 +396,12 @@ if (isTRUE(params$use_hashtag) || isTRUE(params$use_adt)) {
       feature_names = feature_reference_names, hto_features = params$hto_features
     )
     adt_matrix_raw <- raw_hto_adt$adt
+    missing_raw_features <- setdiff(rownames(adt_matrix_filtered), rownames(adt_matrix_raw))
+    if (length(missing_raw_features) > 0L) {
+      stop('Filtered ADT features missing from raw ADT matrix: ',
+           paste(missing_raw_features, collapse = ', '), call. = FALSE)
+    }
+    adt_matrix_raw <- adt_matrix_raw[rownames(adt_matrix_filtered), , drop = FALSE]
   }
 
   hto_matrix_filtered <- dash_feature_names(hto_matrix_filtered)
@@ -388,6 +410,15 @@ if (isTRUE(params$use_hashtag) || isTRUE(params$use_adt)) {
 
   cat('HTO features resolved:', if (!is.null(hto_matrix_filtered)) nrow(hto_matrix_filtered) else 0, '\n')
   cat('ADT features resolved:', if (!is.null(adt_matrix_filtered)) nrow(adt_matrix_filtered) else 0, '\n')
+  if (!is.null(feature_filter_report)) {
+    n_removed <- sum(feature_filter_report$status == 'removed')
+    cat('Empty HTO/ADT features removed:', n_removed, '\n')
+    if (exists('progress_log')) {
+      cat(sprintf('[%s] FILTER removed %d empty HTO/ADT features\n',
+                  format(Sys.time(), '%Y-%m-%d %H:%M:%S'), n_removed),
+          file = progress_log, append = TRUE)
+    }
+  }
 }
 
 filtered_loaded <- describe_loaded_files(params$filtered_path)
@@ -1156,6 +1187,13 @@ if (!is.null(hto_matrix_filtered) || !is.null(adt_matrix_filtered)) {
     cat('Attached ADT assay with', nrow(adt_matrix_filtered), 'features.\n')
   }
 }
+```
+
+```{r hto-adt-feature-filter-report, eval=isTRUE(params$use_hashtag) || isTRUE(params$use_adt)}
+print(knitr::kable(
+  feature_filter_report, row.names = FALSE,
+  caption = 'HTO and ADT features after empty-feature filtering'
+))
 ```
 
 ```{r hto-section-header, results='asis', echo=FALSE}
