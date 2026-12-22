@@ -175,13 +175,56 @@ validate_raw_adt_path <- function(use_adt, raw_adt_path) {
 }
 
 # Seurat rewrites '_' to '-' in feature names; do it up front so all matrices agree.
-# Background-droplet bounds on log10 scale; NA overrides fall back to data-driven defaults.
-resolve_dsb_background_thresholds <- function(rna_size, prot_size, is_background,
-                                              rna_max = NA, prot_min = NA, prot_max = NA) {
+# Background-droplet bounds on log10 scale; NA overrides fall back to defaults.
+resolve_dsb_raw_sizes <- function(raw_rna, raw_adt, retained_barcodes = character(), label = 'DSB') {
+  if (is.null(raw_rna) || is.null(raw_adt)) {
+    stop(label, ' requires raw RNA and raw ADT matrices.', call. = FALSE)
+  }
+  if (is.null(colnames(raw_rna)) || is.null(colnames(raw_adt))) {
+    stop(label, ' raw matrices must have barcode column names.', call. = FALSE)
+  }
+
+  common_barcodes <- intersect(colnames(raw_rna), colnames(raw_adt))
+  if (length(common_barcodes) == 0L) {
+    stop(label, ' could not align raw RNA and raw ADT barcodes.', call. = FALSE)
+  }
+
+  rna_totals <- Matrix::colSums(raw_rna[, common_barcodes, drop = FALSE])
+  prot_totals <- Matrix::colSums(raw_adt[, common_barcodes, drop = FALSE])
+  rna_size <- log10(pmax(as.numeric(rna_totals), 1))
+  prot_size <- log10(pmax(as.numeric(prot_totals), 1))
+
+  if (max(rna_totals) <= 1) {
+    stop(label, ' raw RNA totals are zero or one for every common barcode; cannot compute rna.size.',
+         call. = FALSE)
+  }
+  if (max(prot_totals) <= 1) {
+    stop(label, ' raw ADT totals are zero or one for every common barcode; cannot compute prot.size.',
+         call. = FALSE)
+  }
+
+  retained_barcodes <- intersect(common_barcodes, retained_barcodes)
   list(
-    rna_max  = if (!is.na(rna_max))  rna_max  else stats::median(rna_size[is_background]),
-    prot_min = if (!is.na(prot_min)) prot_min else stats::quantile(prot_size[is_background], 0.01, names = FALSE),
-    prot_max = if (!is.na(prot_max)) prot_max else stats::quantile(prot_size[is_background], 0.99, names = FALSE)
+    common_barcodes = common_barcodes,
+    rna_totals = rna_totals,
+    prot_totals = prot_totals,
+    rna_size = rna_size,
+    prot_size = prot_size,
+    retained_barcodes = retained_barcodes,
+    is_background = !(common_barcodes %in% retained_barcodes)
+  )
+}
+
+resolve_dsb_background_thresholds <- function(rna_size, prot_size, is_background,
+                                              rna_max = NA, prot_min = NA, prot_max = NA,
+                                              cell_rna_min = NA) {
+  if (is.na(rna_max) && is.na(cell_rna_min)) {
+    stop('dsb background RNA cap needs rna_max or cell_rna_min.', call. = FALSE)
+  }
+  list(
+    rna_max  = if (!is.na(rna_max))  rna_max  else log10(cell_rna_min),
+    prot_min = if (!is.na(prot_min)) prot_min else stats::quantile(prot_size[is_background], 0.25, names = FALSE),
+    prot_max = if (!is.na(prot_max)) prot_max else stats::quantile(prot_size[is_background], 0.999, names = FALSE)
   )
 }
 
@@ -204,7 +247,9 @@ dash_feature_names <- function(mat) {
 drop_empty_features <- function(mat, modality) {
   n_cells <- ncol(mat)
   feature_names <- rownames(mat)
-  all_zero <- Matrix::rowSums(mat != 0) == 0
+  nonzero_counts <- Matrix::rowSums(mat != 0)
+  all_zero <- nonzero_counts == 0
+  high_zero_fraction <- (n_cells - nonzero_counts) / n_cells > 0.95
   row_means <- Matrix::rowMeans(mat)
   row_var <- if (n_cells > 1L) {
     (Matrix::rowSums(mat^2) - n_cells * row_means^2) / (n_cells - 1L)
@@ -214,8 +259,9 @@ drop_empty_features <- function(mat, modality) {
   zero_var <- row_var <= 1e-12 * pmax(1, row_means^2)
   mean_zero <- row_means == 0
   reason <- ifelse(all_zero, 'all zero',
-                   ifelse(zero_var, 'zero variance',
-                          ifelse(mean_zero, 'mean zero', NA_character_)))
+           ifelse(high_zero_fraction, '>95% zeros',
+             ifelse(zero_var, 'zero variance',
+               ifelse(mean_zero, 'mean zero', NA_character_))))
   removed <- !is.na(reason)
   if (all(removed)) {
     stop(modality, ' matrix has no non-empty features after filtering.', call. = FALSE)

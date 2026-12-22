@@ -23,6 +23,25 @@ testthat::test_that("ADT filtering is a no-op when not enabled", {
   )
 })
 
+testthat::test_that("HTO and ADT feature filtering uses a strict 95 percent zero boundary", {
+  exactly_95 <- Matrix::Matrix(
+    matrix(c(rep(0, 19), 1), nrow = 1, dimnames = list("exact", NULL)),
+    sparse = TRUE
+  )
+  above_95 <- Matrix::Matrix(
+    rbind(sparse = c(rep(0, 20), 1), varying = rep(c(1, 2), length.out = 21)),
+    sparse = TRUE
+  )
+
+  for (modality in c("HTO", "ADT")) {
+    exact_result <- drop_empty_features(exactly_95, modality)
+    above_result <- drop_empty_features(above_95, modality)
+    testthat::expect_identical(rownames(exact_result$matrix), "exact")
+    testthat::expect_identical(rownames(above_result$matrix), "varying")
+    testthat::expect_identical(above_result$report$reason, c(">95% zeros", NA_character_))
+  }
+})
+
 testthat::test_that("HTO keep mask retains Singlets only", {
   testthat::expect_identical(
     hto_singlet_keep_mask(c("Singlet", "Doublet", "Negative", NA)),
@@ -52,6 +71,24 @@ testthat::test_that("raw ADT path is an optional override when ADT is enabled", 
   file.create(raw_adt_path)
   on.exit(unlink(raw_adt_path), add = TRUE)
   validate_raw_adt_path(TRUE, raw_adt_path)
+})
+
+testthat::test_that("DSB raw sizes align barcodes and reject unusable inputs", {
+  raw_rna <- Matrix::Matrix(matrix(c(10, 5, 0, 0), nrow = 2,
+    dimnames = list(c("GeneA", "GeneB"), c("cell1", "empty1"))), sparse = TRUE)
+  raw_adt <- Matrix::Matrix(matrix(c(3, 4, 20, 1), nrow = 2,
+    dimnames = list(c("ADT1", "ADT2"), c("empty1", "cell1"))), sparse = TRUE)
+  result <- resolve_dsb_raw_sizes(raw_rna, raw_adt, "cell1")
+  testthat::expect_identical(result$common_barcodes, c("cell1", "empty1"))
+  testthat::expect_identical(result$is_background, c(FALSE, TRUE))
+  testthat::expect_equal(result$rna_size, log10(c(15, 1)))
+  testthat::expect_equal(result$prot_size, log10(c(21, 7)))
+
+  no_overlap <- raw_adt
+  colnames(no_overlap) <- c("other1", "other2")
+  testthat::expect_error(resolve_dsb_raw_sizes(raw_rna, no_overlap), "could not align")
+  testthat::expect_error(resolve_dsb_raw_sizes(raw_rna * 0, raw_adt), "raw RNA totals")
+  testthat::expect_error(resolve_dsb_raw_sizes(raw_rna, raw_adt * 0), "raw ADT totals")
 })
 testthat::test_that("dash_feature_names matches Seurat renaming so raw and filtered ADT index alike", {
   testthat::skip_if_not_installed("Seurat")

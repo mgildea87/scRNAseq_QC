@@ -25,6 +25,14 @@ testthat::test_that("R scripts and R Markdown parse", {
   testthat::expect_match(template_text, "raw_adt_path <- ''", fixed = TRUE)
   testthat::expect_match(template_text, "input_path = params$raw_path, label = 'raw'", fixed = TRUE)
   testthat::expect_match(template_text, "adt_path = raw_adt_path", fixed = TRUE)
+  testthat::expect_match(template_text, "drop_empty_features(assay_counts, paste('post-retention', modality))", fixed = TRUE)
+  testthat::expect_match(template_text, "adt_matrix_raw <- adt_matrix_raw[final_adt_features, , drop = FALSE]", fixed = TRUE)
+  testthat::expect_match(template_text, "resolve_dsb_raw_sizes(raw_matrix, adt_matrix_raw, colnames(seurat), 'DSB background diagnostic')", fixed = TRUE)
+  testthat::expect_match(template_text, "resolve_dsb_raw_sizes(raw_matrix, adt_matrix_raw, colnames(seurat), 'DSB normalization')", fixed = TRUE)
+  testthat::expect_lt(regexpr("```\\{r apply-filter}", template_text),
+                      regexpr("```\\{r post-retention-hto-adt-feature-filter}", template_text))
+  testthat::expect_lt(regexpr("```\\{r post-retention-hto-adt-feature-filter}", template_text),
+                      regexpr("```\\{r adt-dsb-normalize", template_text))
   testthat::expect_no_match(template_text, "%in% Assays(seurat)", fixed = TRUE)
   testthat::expect_match(template_text, "SeuratObject::Assays(seurat)", fixed = TRUE)
   testthat::expect_match(template_text, "geom_vline(xintercept = hto_threshold, color = 'red'", fixed = TRUE)

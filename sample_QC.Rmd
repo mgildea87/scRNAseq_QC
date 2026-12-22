@@ -1971,6 +1971,41 @@ if (!is.na(malat1_feature)) {
 }
 ```
 
+```{r post-retention-hto-adt-feature-filter}
+post_retention_feature_filter_report <- NULL
+post_retention_modalities <- intersect(c('HTO', 'ADT'), SeuratObject::Assays(seurat))
+
+if (length(post_retention_modalities) == 0L) {
+  cat('No HTO or ADT assays present; skipping post-retention feature filtering.\n')
+} else {
+  for (modality in post_retention_modalities) {
+    assay_counts <- GetAssayData(seurat, assay = modality, layer = 'counts')
+    filtered <- drop_empty_features(assay_counts, paste('post-retention', modality))
+    seurat[[modality]] <- subset(seurat[[modality]], features = rownames(filtered$matrix))
+
+    filtered$report$stage <- 'post-retention'
+    filtered$report$modality <- modality
+    modality_report <- filtered$report[, c('stage', 'modality', 'feature', 'status', 'reason')]
+    post_retention_feature_filter_report <- rbind(post_retention_feature_filter_report, modality_report)
+  }
+
+  if ('ADT' %in% post_retention_modalities && !is.null(adt_matrix_raw)) {
+    final_adt_features <- rownames(seurat[['ADT']])
+    missing_raw_features <- setdiff(final_adt_features, rownames(adt_matrix_raw))
+    if (length(missing_raw_features) > 0L) {
+      stop('Post-retention ADT features missing from raw ADT matrix: ',
+           paste(missing_raw_features, collapse = ', '), call. = FALSE)
+    }
+    adt_matrix_raw <- adt_matrix_raw[final_adt_features, , drop = FALSE]
+  }
+
+  print(knitr::kable(
+    post_retention_feature_filter_report, row.names = FALSE,
+    caption = 'HTO and ADT features after post-retention empty-feature filtering'
+  ))
+}
+```
+
 # Cell count post-filter
 Prints the Seurat object summary after all filters have been applied to confirm the retained cell and feature counts.
 
@@ -2584,13 +2619,14 @@ if (isTRUE(params$use_adt)) {
 if (is.null(adt_matrix_raw)) {
   cat('No raw ADT matrix available; skipping ADT background diagnostic.\n')
 } else {
-  common_raw_barcodes <- intersect(colnames(raw_matrix), colnames(adt_matrix_raw))
+  dsb_raw <- resolve_dsb_raw_sizes(raw_matrix, adt_matrix_raw, colnames(seurat), 'DSB background diagnostic')
+  common_raw_barcodes <- dsb_raw$common_barcodes
   mt_rows <- rownames(raw_matrix)[grepl(mt_pattern, rownames(raw_matrix))]
   md <- data.frame(
-    rna.size  = log10(pmax(Matrix::colSums(raw_matrix[, common_raw_barcodes, drop = FALSE]), 1)),
-    prot.size = log10(pmax(Matrix::colSums(adt_matrix_raw[, common_raw_barcodes, drop = FALSE]), 1)),
+    rna.size  = dsb_raw$rna_size,
+    prot.size = dsb_raw$prot_size,
     mt.prop   = Matrix::colSums(raw_matrix[mt_rows, common_raw_barcodes, drop = FALSE]) /
-                pmax(Matrix::colSums(raw_matrix[, common_raw_barcodes, drop = FALSE]), 1),
+                pmax(dsb_raw$rna_totals, 1),
     row.names = common_raw_barcodes
   )
   md$drop.class <- ifelse(rownames(md) %in% colnames(seurat), 'cell', 'background')
@@ -2598,6 +2634,7 @@ if (is.null(adt_matrix_raw)) {
   dsb_bg <- resolve_dsb_background_thresholds(
     md$rna.size, md$prot.size, md$drop.class == 'background',
     rna_max = params$dsb_background_rna_max,
+    cell_rna_min = min(seurat$nCount_RNA),
     prot_min = params$dsb_background_prot_min,
     prot_max = params$dsb_background_prot_max
   )
@@ -2621,14 +2658,16 @@ if (!requireNamespace('dsb', quietly = TRUE)) {
 } else if (is.null(adt_matrix_raw)) {
   cat('No raw ADT matrix available; skipping ADT normalization.\n')
 } else {
-  common_raw_barcodes <- intersect(colnames(raw_matrix), colnames(adt_matrix_raw))
-  rna.size  <- log10(pmax(Matrix::colSums(raw_matrix[, common_raw_barcodes, drop = FALSE]), 1))
-  prot.size <- log10(pmax(Matrix::colSums(adt_matrix_raw[, common_raw_barcodes, drop = FALSE]), 1))
-  is_background <- !(common_raw_barcodes %in% colnames(seurat))
+  dsb_raw <- resolve_dsb_raw_sizes(raw_matrix, adt_matrix_raw, colnames(seurat), 'DSB normalization')
+  common_raw_barcodes <- dsb_raw$common_barcodes
+  rna.size  <- dsb_raw$rna_size
+  prot.size <- dsb_raw$prot_size
+  is_background <- dsb_raw$is_background
 
   dsb_bg <- resolve_dsb_background_thresholds(
     rna.size, prot.size, is_background,
     rna_max = params$dsb_background_rna_max,
+    cell_rna_min = min(seurat$nCount_RNA),
     prot_min = params$dsb_background_prot_min,
     prot_max = params$dsb_background_prot_max
   )

@@ -138,7 +138,7 @@ row must exactly match the corresponding sample column header.
 | `hto_features` | For combined HTO/ADT matrix | Exact HTO names from the reference `name` column, separated by `;` or `,` |
 | `hto_ids_to_keep` | No | HTO sample IDs to retain after demultiplexing and doublet removal, separated by `;` or `,`; blank keeps all HTOs |
 | `min_nCount_ADT` / `max_nCount_ADT` | No | Lower/upper ADT UMI bounds; `NA` uses MAD minimum or no upper cap; only applies when ADT is enabled |
-| `dsb_background_rna_max` | No | Override for maximum log10(RNA UMI) among empty-droplet background barcodes |
+| `dsb_background_rna_max` | No | Override for maximum log10(RNA UMI) among empty-droplet background barcodes; use `3` for 1,000 RNA UMIs |
 | `dsb_background_prot_min` / `dsb_background_prot_max` | No | Overrides for the log10(ADT UMI) band defining empty-droplet background barcodes |
 
 Set a threshold to `NA` (or omit its field row) to use the automatic default:
@@ -154,10 +154,15 @@ Set a threshold to `NA` (or omit its field row) to use the automatic default:
 When HTOs or ADTs are read from a joint ADT matrix (or from separate HTO/ADT matrices), features are dropped if they:
 
 - have all-zero counts across cells (reason: `all zero`),
+- have more than 95% zero counts across cells (reason: `>95% zeros`),
 - have zero variance (reason: `zero variance`), or
 - have a mean of zero (reason: `mean zero`).
 
 Reasons are assigned in that order, so each feature gets one label. The filter runs for every sample where HTOs are included, and for ADTs when ADT is enabled. Removed features are logged to the console and the progress log, and are listed as kept or removed in the HTML report.
+
+Exactly 95% zero counts is retained by the zero-fraction rule. The filter runs
+initially and again after cell retention, when newly sparse features can be
+removed. Raw ADT features are synchronized to the retained ADT assay for DSB.
 
 If an HTO is removed and its ID is listed in `hto_ids_to_keep`, the run stops with "Requested HTO IDs not found in the HTO assay". If every HTO is empty, the run stops.
 
@@ -340,6 +345,12 @@ filtering, once RNA/SCT clustering and UMAPs exist, and:
   judge whether the default empty-droplet background selection is
   appropriate; override with `dsb_background_rna_max`,
   `dsb_background_prot_min`/`dsb_background_prot_max` if not.
+- Interprets these background thresholds on the log10 UMI scale: for example,
+  use `3`, not `1000`, for an RNA limit of 1,000 UMIs. The RNA limit affects
+  both background selection and the diagnostic plot's axis.
+- Checks that raw RNA and ADT matrices share barcodes and that neither has
+  totals of zero or one for every shared barcode before calculating sizes.
+  These checks do not validate the units of threshold overrides.
 - Runs `dsb::DSBNormalizeProtein()` using the raw matrix's empty droplets as
   background, with isotype controls auto-detected by name pattern
   (`Isotype`, case-insensitive) when present.
