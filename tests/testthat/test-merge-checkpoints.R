@@ -56,7 +56,7 @@ testthat::test_that("merged object is saved only when preprocessing changes it",
   object$batch <- rep(c("A", "B"), each = 6)
   object$sample_name <- object$batch
   object$library_id <- object$batch
-  object$marker_sample_id <- object$batch
+  object$replicate_sample_id <- object$batch
   object$RNA_merged_clusters <- rep("0", 12)
   object$SCT_merged_clusters <- rep("0", 12)
   for (reduction in c("PCA_RNA_merged", "UMAP_RNA_merged",
@@ -80,7 +80,7 @@ testthat::test_that("merged object is saved only when preprocessing changes it",
   code <- paste(lines[(start + 1L):(end - 1L)], collapse = "\n")
   env <- new.env(parent = asNamespace("Seurat"))
   env$rna_layers_need_join <- rna_layers_need_join
-  env$validate_marker_groups <- validate_marker_groups
+  env$validate_replicate_groups <- validate_replicate_groups
   writes <- 0L
   env$atomic_save_rds <- function(object, path) {
     writes <<- writes + 1L
@@ -88,7 +88,8 @@ testthat::test_that("merged object is saved only when preprocessing changes it",
   }
 
   old_object <- object
-  old_object$marker_sample_id <- NULL
+  old_object$replicate_sample_id <- NULL
+  old_object$marker_sample_id <- old_object$library_id
   saveRDS(old_object, "merged_QC.rds")
   testthat::expect_error(eval(parse(text = code), env), "Re-merge the per-sample QC objects")
   saveRDS(object, "merged_QC.rds")
@@ -118,21 +119,21 @@ testthat::test_that("merged object is saved only when preprocessing changes it",
 testthat::test_that("marker grouping rejects incomplete or ambiguous identities", {
   metadata <- data.frame(HTO_sample = c("tag1", "tag2"),
                          replicate_id = c("A_tag1", "A_tag2"))
-  testthat::expect_identical(marker_groups_for_library(metadata, "A", TRUE),
+  testthat::expect_identical(replicate_groups_for_library(metadata, "A", TRUE),
                              c("A_tag1", "A_tag2"))
-  testthat::expect_identical(marker_groups_for_library(metadata, "B", FALSE), c("B", "B"))
-  testthat::expect_error(marker_groups_for_library(metadata["HTO_sample"], "A", TRUE),
+  testthat::expect_identical(replicate_groups_for_library(metadata, "B", FALSE), c("B", "B"))
+  testthat::expect_error(replicate_groups_for_library(metadata["HTO_sample"], "A", TRUE),
                          "missing metadata")
   metadata$replicate_id[[2L]] <- NA_character_
-  testthat::expect_error(marker_groups_for_library(metadata, "A", TRUE), "Invalid HTO_sample or replicate_id")
+  testthat::expect_error(replicate_groups_for_library(metadata, "A", TRUE), "Invalid HTO_sample or replicate_id")
   metadata$replicate_id[[2L]] <- "B_tag2"
-  testthat::expect_error(marker_groups_for_library(metadata, "A", TRUE), "Invalid HTO_sample or replicate_id")
-  testthat::expect_error(validate_marker_groups(data.frame(sample_name = "A")),
+  testthat::expect_error(replicate_groups_for_library(metadata, "A", TRUE), "Invalid HTO_sample or replicate_id")
+  testthat::expect_error(validate_replicate_groups(data.frame(sample_name = "A")),
                          "Re-merge the per-sample QC objects")
-  testthat::expect_error(validate_marker_groups(data.frame(marker_sample_id = c("tag", "tag"),
+  testthat::expect_error(validate_replicate_groups(data.frame(replicate_sample_id = c("tag", "tag"),
                                                            library_id = c("A", "B"))),
                          "shared across libraries")
-  testthat::expect_error(validate_marker_groups(data.frame(marker_sample_id = NA_character_,
+  testthat::expect_error(validate_replicate_groups(data.frame(replicate_sample_id = NA_character_,
                                                            library_id = "A")), "missing or blank")
 })
 
@@ -171,6 +172,8 @@ testthat::test_that("ordinary and merge-only runs retain distinct HTO replicates
         object$HTO_sample <- c("tag1", "tag2")
         object$replicate_id <- paste(library, object$HTO_sample, sep = "_")
       }
+      object$Sample <- library
+      object$marker_sample_id <- "legacy"
       saveRDS(object, file.path(output_dir, paste0(library, "_QC.rds")))
     }
     args <- c("--vanilla", shQuote(runner), "--sample_sheet", shQuote(sheet_path),
@@ -184,8 +187,10 @@ testthat::test_that("ordinary and merge-only runs retain distinct HTO replicates
     testthat::expect_true(file.exists(file.path(output_dir, "merge_analysis.html")))
     merged <- readRDS(file.path(output_dir, "merged_QC.rds"))
     metadata <- merged@meta.data
-    testthat::expect_identical(sort(unique(metadata$marker_sample_id)),
+    testthat::expect_identical(sort(unique(metadata$replicate_sample_id)),
                                c("A_tag1", "A_tag2", "B_tag1", "B_tag2", "C"))
+    testthat::expect_false("marker_sample_id" %in% names(metadata))
+    testthat::expect_true(all(metadata$Sample == metadata$library_id))
     testthat::expect_identical(sort(unique(metadata$sample_name[metadata$library_id == "A"])),
                                c("tag1", "tag2"))
     testthat::expect_true(all(metadata$sample_name[metadata$library_id == "C"] == "C"))
@@ -251,8 +256,57 @@ testthat::test_that("all marker reports use the marker sample grouping", {
     lines <- readLines(file.path(repo_root, file), warn = FALSE)
     calls <- grep("^FindMarkersBulk\\(", lines, value = TRUE)
     testthat::expect_length(calls, if (file == "merge_analysis.Rmd") 2L else 4L)
-    testthat::expect_true(all(grepl("sample_ident = 'marker_sample_id'", calls, fixed = TRUE)))
+    testthat::expect_true(all(grepl("sample_ident = 'replicate_sample_id'", calls, fixed = TRUE)))
   }
+})
+
+testthat::test_that("integration levels select the intended mixed-library groups", {
+  lines <- readLines(file.path(repo_root, "integrate_RNA.Rmd"), warn = FALSE)
+  mapping <- grep("^integration_group_column <-", lines, value = TRUE)
+  testthat::expect_length(mapping, 1L)
+  metadata <- data.frame(replicate_sample_id = c("A_tag1", "B_tag1", "C"),
+                         library_id = c("A", "B", "C"),
+                         batch = c("batch1", "batch1", "batch2"))
+  for (level in c("hash-tag", "sample", "batch")) {
+    env <- new.env(parent = baseenv())
+    env$integration_level_key <- level
+    eval(parse(text = mapping), env)
+    expected <- switch(level, "hash-tag" = c("A_tag1", "B_tag1", "C"),
+                       sample = c("A", "B", "C"), batch = c("batch1", "batch1", "batch2"))
+    testthat::expect_identical(metadata[[env$integration_group_column]], expected)
+  }
+  testthat::expect_length(grep("f = seurat@meta.data[[integration_group_column]]", lines, fixed = TRUE), 1L)
+  testthat::expect_length(grep("group_cells <- split(colnames(seurat), seurat@meta.data[[integration_group_column]])", lines, fixed = TRUE), 1L)
+  testthat::expect_length(grep("group.by.vars = integration_group_column", lines, fixed = TRUE), 2L)
+})
+
+testthat::test_that("sample abundance keeps reused HTO labels in their own batches", {
+  testthat::skip_if_not_installed("Seurat")
+  testthat::skip_if_not_installed("ggplot2")
+  counts <- Matrix::Matrix(matrix(1, nrow = 2, ncol = 3,
+                                  dimnames = list(c("g1", "g2"), c("c1", "c2", "c3"))),
+                           sparse = TRUE)
+  object <- Seurat::CreateSeuratObject(counts)
+  object$replicate_sample_id <- c("A_tag1", "B_tag1", "C")
+  object$sample_name <- c("tag1", "tag1", "C")
+  object$batch <- c("batch1", "batch2", "batch3")
+  object$clusters <- c("cluster", "cluster", "cluster")
+  lines <- readLines(file.path(repo_root, "merge_analysis.Rmd"), warn = FALSE)
+  start <- grep("^```\\{r abundance-plots", lines)
+  end <- start + which(lines[(start + 1L):length(lines)] == "```")[[1L]]
+  expressions <- parse(text = lines[(start + 1L):(end - 1L)])
+  env <- new.env(parent = asNamespace("ggplot2"))
+  env$seurat <- object
+  eval(expressions[[1L]], env)
+  plots <- env$plot_abundance("clusters", "test")
+  actual <- unique(plots$batch_plot$data[, c("replicate_sample_id", "batch")])
+  actual <- actual[order(actual$replicate_sample_id), , drop = FALSE]
+  actual$replicate_sample_id <- as.character(actual$replicate_sample_id)
+  actual$batch <- as.character(actual$batch)
+  rownames(actual) <- NULL
+  testthat::expect_equal(actual, data.frame(replicate_sample_id = c("A_tag1", "B_tag1", "C"),
+                                             batch = c("batch1", "batch2", "batch3"),
+                                             stringsAsFactors = FALSE))
 })
 
 testthat::test_that("legacy checkpoints fail both report resume paths", {
@@ -301,7 +355,8 @@ testthat::test_that("the report computes and resumes real LISI results", {
                    dimnames = list(paste0("g", 1:40), paste0("c", 1:100)))
   object <- Seurat::CreateSeuratObject(Matrix::Matrix(counts, sparse = TRUE))
   object$batch <- rep(c("A", "B"), each = 50)
-  object$sample_name <- rep(c("S1", "S2", "S3", "S4"), each = 25)
+  object$replicate_sample_id <- rep(c("S1", "S2", "S3", "S4"), each = 25)
+  object$sample_name <- object$replicate_sample_id
   for (reduction in c("PCA_RNA_merged", "PCA_SCT_merged")) {
     key <- paste0(tolower(gsub("_", "", reduction)), "_")
     embeddings <- matrix(rnorm(100 * 30), nrow = 100,
@@ -327,19 +382,21 @@ testthat::test_that("the report computes and resumes real LISI results", {
     calls <<- calls + 1L
     lisi::compute_lisi(...)
   }
-  eval(parse(text = code), env)
-  original <- env$lisi
+  eval(parse(text = gsub("replicate_sample_id", "sample_name", code, fixed = TRUE)), env)
   testthat::expect_equal(calls, 2L)
-  testthat::expect_identical(names(original), c("RNA", "SCT"))
-  testthat::expect_identical(dim(original$RNA), c(100L, 2L))
-  testthat::expect_identical(colnames(original$SCT), c("batch", "sample_name"))
   env$params$resume_lisi <- TRUE
   eval(parse(text = code), env)
-  testthat::expect_equal(calls, 2L)
+  original <- env$lisi
+  testthat::expect_equal(calls, 4L)
+  testthat::expect_identical(names(original), c("RNA", "SCT"))
+  testthat::expect_identical(dim(original$RNA), c(100L, 2L))
+  testthat::expect_identical(colnames(original$SCT), c("batch", "replicate_sample_id"))
+  eval(parse(text = code), env)
+  testthat::expect_equal(calls, 4L)
   testthat::expect_identical(env$lisi, original)
   env$seurat$batch[[1L]] <- "B"
   eval(parse(text = code), env)
-  testthat::expect_equal(calls, 4L)
+  testthat::expect_equal(calls, 6L)
 })
 
 testthat::test_that("resume runner renders without merging and reports failures", {

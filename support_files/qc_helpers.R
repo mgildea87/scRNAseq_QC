@@ -496,7 +496,7 @@ align_soupx_matrices <- function(raw_counts, filtered_counts) {
   )
 }
 
-marker_groups_for_library <- function(metadata, library_id, use_hashtag) {
+replicate_groups_for_library <- function(metadata, library_id, use_hashtag) {
   if (!isTRUE(use_hashtag)) {
     return(rep(library_id, nrow(metadata)))
   }
@@ -519,25 +519,25 @@ marker_groups_for_library <- function(metadata, library_id, use_hashtag) {
   replicate
 }
 
-validate_marker_groups <- function(metadata) {
-  required <- c("marker_sample_id", "library_id")
+validate_replicate_groups <- function(metadata) {
+  required <- c("replicate_sample_id", "library_id")
   missing <- setdiff(required, colnames(metadata))
   if (length(missing) > 0L) {
-    stop("Merged object is missing marker grouping metadata: ",
+    stop("Merged object is missing replicate grouping metadata: ",
          paste(missing, collapse = ", "),
          ". Re-merge the per-sample QC objects before rendering this report.",
          call. = FALSE)
   }
-  groups <- as.character(metadata$marker_sample_id)
+  groups <- as.character(metadata$replicate_sample_id)
   libraries <- as.character(metadata$library_id)
   if (anyNA(groups) || any(!nzchar(trimws(groups))) ||
       anyNA(libraries) || any(!nzchar(trimws(libraries)))) {
-    stop("Marker grouping or library IDs are missing or blank. Re-merge the per-sample QC objects.",
+    stop("Replicate grouping or library IDs are missing or blank. Re-merge the per-sample QC objects.",
          call. = FALSE)
   }
   pairs <- unique(data.frame(group = groups, library = libraries, stringsAsFactors = FALSE))
   if (anyDuplicated(pairs$group)) {
-    stop("Marker sample IDs are shared across libraries. Resolve the conflicting IDs and re-merge.",
+    stop("Replicate sample IDs are shared across libraries. Resolve the conflicting IDs and re-merge.",
          call. = FALSE)
   }
   invisible(TRUE)

@@ -32,20 +32,20 @@ GitHub repository: https://github.com/mgildea87/scRNAseq_QC
 
 ### `merge_analysis.Rmd` (optional post-merge analysis)
 
-- Load `merged_QC.rds`, detect species from feature naming, and require the merged metadata fields `batch` and `sample_name`
+- Load `merged_QC.rds`, detect species from feature naming, and require the merged metadata fields `batch`, `library_id`, and `replicate_sample_id`
 - Build RNA merged reductions/clusters when missing: normalize, variable features, scale, PCA, neighbors, clustering, UMAP
 - Build SCT merged reductions/clusters when missing: PCA, neighbors, clustering, UMAP on the SCT assay
 - Save the updated merged object back to `merged_QC.rds` only when preprocessing changes it
 - Generate RNA and SCT dimensional reduction plots by batch/sample and by merged cluster labels
 - Compute and plot cluster abundance distributions across samples and batches (RNA and SCT cluster assignments)
-- Compute LISI scores for batch/sample_name in RNA and SCT PCA spaces, save to `lisi.rds` with checkpoint provenance, and visualize histograms/FeaturePlots/violins
+- Compute LISI scores for batch/replicate_sample_id in RNA and SCT PCA spaces, save to `lisi.rds` with checkpoint provenance, and visualize histograms/FeaturePlots/violins
 - Plot QC metric distributions by cluster (for example `nCount_RNA`, `nFeature_RNA`, `percent.mt`, cell-cycle scores)
 - Run marker discovery for merged RNA and SCT clusters and render top-marker heatmaps
 - Render merged analysis report (`merge_analysis.html`)
 
 ### `integrate_RNA.Rmd` (optional post-merge integration)
 
-- Load `merged_QC.rds` and validate required integration grouping metadata (`hash-tag` = `replicate_id`, `sample` = `library_id`, or `batch` = `batch`); cells missing the grouping column stop the run
+- Load `merged_QC.rds` and validate required integration grouping metadata (`hash-tag` = `replicate_sample_id`, `sample` = `library_id`, or `batch` = `batch`); cells missing the grouping column stop the run
 - RNA integration workflow: split assay layers by integration group, normalize, find variable features, scale, PCA, RPCA integration, neighbors, clustering, UMAP
 - SCT integration workflow: rebuild `SCTransform` (`vst.flavor = "v2"`) separately for each integration group, then PCA, RPCA integration, neighbors, clustering, UMAP. Sample QC and the merge SCT analysis keep per-library SCT models, even when `hash-tag` is used for integration
 - Save the integrated object (`integrated.rds`, containing RNA, SCT, RPCA and Harmony results)
@@ -317,17 +317,20 @@ per-cell `HTO_sample` (biological identity from the hashtag call) instead of
 being overwritten with the library name. Non-hashtagged samples are
 unaffected (`sample_name` == `library_id` == the sample-sheet name).
 
-**Marker pseudobulk identity:** merging adds `marker_sample_id`. For
+**Replicate sample identity:** merging adds `replicate_sample_id`. For
 hashtagged cells it is the library-qualified `replicate_id`
 (`<sample_name>_<hash.ID>`); for non-hashtagged cells it is the sample-sheet
-name. Both merged and integrated `FindMarkersBulk` analyses group by this
-column, independently of the integration level and `sample_name`. Missing HTO
-replicate IDs or marker IDs shared across libraries cause an error.
+name. Sample-level plots, abundance, and `FindMarkersBulk` analyses use this
+column, independently of the integration level and `sample_name`. The
+`hash-tag` integration level also uses this column, so non-hashtagged cells are
+grouped by library. Missing HTO replicate IDs or replicate sample IDs shared
+across libraries cause an error.
 
-Existing merged checkpoints created before this change lack `marker_sample_id`
-and must be rebuilt from the per-sample QC RDS files with `--merge_only TRUE`
+Existing merged checkpoints with the former `marker_sample_id` field lack
+`replicate_sample_id` and must be rebuilt from per-sample QC RDS files with `--merge_only TRUE`
 before resuming either report. Rerun the marker analyses after re-merging; old
-marker results are not updated automatically. Use a separate output directory
+marker results are not updated automatically. Update downstream code to use
+`replicate_sample_id`; no compatibility alias is provided. Use a separate output directory
 containing copies of the per-sample QC RDS files if the original results need
 to be retained.
 
@@ -536,7 +539,7 @@ Each job writes its log to `<output_dir>/logs/QC_<sample_name>_<jobid>.log`.
 | `--merge_only` | `FALSE` | Skip per-sample QC jobs and submit only merge/report generation from existing per-sample RDS files |
 | `--skip_merge` | `FALSE` | Skip the post-sample merge step (`merged_QC.rds` and `merge_analysis.html`) |
 | `--run_integration` | `FALSE` | Run optional post-merge integration report (`integrate_RNA.Rmd`); works with `--merge_only TRUE` after successful merge (requires at least 2 samples) |
-| `--integration_level` | `Sample` | Integration grouping level: `hash-tag` (`replicate_id`), `sample` (`library_id`), or `Batch` (`batch`) |
+| `--integration_level` | `Sample` | Integration grouping level: `hash-tag` (`replicate_sample_id`), `sample` (`library_id`), or `Batch` (`batch`) |
 | `--integration_only` | `FALSE` | Skip sample QC and merge; run only `integrate_RNA.Rmd` using existing `merged_QC.rds` |
 | `--node_type` | `cpu_short` | SLURM partition to request for all jobs |
 | `--time` | `2:00:00` | Wall time per job — max on `cpu_short` is `12:00:00` |

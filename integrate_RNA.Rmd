@@ -70,7 +70,7 @@ if (!integration_level_key %in% c('hash-tag', 'sample', 'batch')) {
   stop("params$integration_level must be 'hash-tag', 'sample', or 'batch'.")
 }
 
-integration_group_column <- c('hash-tag' = 'replicate_id', 'sample' = 'library_id', 'batch' = 'batch')[[integration_level_key]]
+integration_group_column <- c('hash-tag' = 'replicate_sample_id', 'sample' = 'library_id', 'batch' = 'batch')[[integration_level_key]]
 
 resolve_output_path <- function(path_val) {
   if (grepl('^/', path_val)) return(path_val)
@@ -130,7 +130,7 @@ if (!file.exists(params$merged_rds_path)) {
 seurat <- readRDS(params$merged_rds_path)
 template_dir <- dirname(normalizePath(knitr::current_input(dir = TRUE), mustWork = TRUE))
 source(file.path(template_dir, 'support_files', 'qc_helpers.R'))
-validate_marker_groups(seurat@meta.data)
+validate_replicate_groups(seurat@meta.data)
 
 rna_features <- rownames(seurat[['RNA']])
 malat1_candidates <- c('MALAT1', 'Malat1')
@@ -296,12 +296,12 @@ saveRDS(seurat, file = params$integrated_rds_path)
 
 # LogNormalize RPCA integration analysis
 ## Dim reduction plots
-Visual overview: plot integrated UMAP colored by sample_name, batch, and cluster identity.
+Visual overview: plot integrated UMAP colored by replicate_sample_id, batch, and cluster identity.
 
 ### PCA plots
 ```{r integrated-pca-plots, fig.height=7, fig.width=10, warning=F, message=F, eval = T}
 
-Idents(seurat) <- 'sample_name'
+Idents(seurat) <- 'replicate_sample_id'
 DimPlot(seurat, reduction = 'PCA_RNA_split', raster = F)
 
 Idents(seurat) <- 'batch'
@@ -314,7 +314,7 @@ DimPlot(seurat, reduction = 'PCA_RNA_split', raster = F)
 ### UMAP plots
 ```{r integrated-umap-plots, fig.height=7, fig.width=10, warning=F, message=F, eval = T}
 
-Idents(seurat) <- 'sample_name'
+Idents(seurat) <- 'replicate_sample_id'
 DimPlot(seurat, reduction = 'UMAP_RNA_rpca', raster = F)
 
 Idents(seurat) <- 'batch'
@@ -328,10 +328,10 @@ DimPlot(seurat, reduction = 'UMAP_RNA_rpca', raster = F)
 
 Cluster composition: compute and visualize per-sample and per-batch abundance distributions.
 ```{r cluster-abundance-plots, fig.height=6, fig.width=16, warning=F, message=F, eval = T}
-prop_table <- as.data.frame(prop.table(table(seurat$sample_name, seurat$RNA_rpca_clusters_0.75), margin = 1))
-sample_batch_map <- unique(seurat@meta.data[, c('sample_name', 'batch')])
-sample_batch_map$sample_name <- as.character(sample_batch_map$sample_name)
-prop_table$batch <- sample_batch_map$batch[match(as.character(prop_table$Var1), sample_batch_map$sample_name)]
+prop_table <- as.data.frame(prop.table(table(seurat$replicate_sample_id, seurat$RNA_rpca_clusters_0.75), margin = 1))
+sample_batch_map <- unique(seurat@meta.data[, c('replicate_sample_id', 'batch')])
+sample_batch_map$replicate_sample_id <- as.character(sample_batch_map$replicate_sample_id)
+prop_table$batch <- sample_batch_map$batch[match(as.character(prop_table$Var1), sample_batch_map$replicate_sample_id)]
 ggplot(prop_table, aes(y = Freq, x = Var2, color = Var1))+geom_point()+theme_classic()
 ggplot(prop_table, aes(y = Freq, x = Var2, color = batch))+geom_boxplot()+geom_point(position = position_jitterdodge(dodge.width = .7, jitter.width = .1))+theme_classic()+
   theme(axis.text.x = element_text(angle = 315, hjust = 0, vjust = 1))+
@@ -384,7 +384,7 @@ plot_doublet_frequency('RNA_rpca_clusters_0.75', 'RPCA log-norm')
 Marker discovery: run bulk-style marker analysis across integrated clusters.
 ```{r find-cluster-markers, eval = T, warning=F, message=F}
 seurat <- JoinLayers(seurat, assay = 'RNA')
-FindMarkersBulk(seurat, clus_ident = 'RNA_rpca_clusters_0.75', sample_ident = 'marker_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_RNA_integrated_rpca')
+FindMarkersBulk(seurat, clus_ident = 'RNA_rpca_clusters_0.75', sample_ident = 'replicate_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_RNA_integrated_rpca')
 ```
 
 ### Top marker heatmap RNA
@@ -411,12 +411,12 @@ if (!file.exists(markers_csv_path)) {
 # SCT RPCA Integration Analysis
 
 ## Dim reduction plots
-Visual overview: plot SCT-integrated UMAP colored by sample_name, batch, and cluster identity.
+Visual overview: plot SCT-integrated UMAP colored by replicate_sample_id, batch, and cluster identity.
 
 ### PCA plots
 ```{r integrated-sct-pca-plots, fig.height=7, fig.width=10, warning=F, message=F, eval = T}
 
-Idents(seurat) <- 'sample_name'
+Idents(seurat) <- 'replicate_sample_id'
 DimPlot(seurat, reduction = 'PCA_SCT_split', raster = F)
 
 Idents(seurat) <- 'batch'
@@ -428,7 +428,7 @@ DimPlot(seurat, reduction = 'PCA_SCT_split', raster = F)
 
 ```{r sct-integrated-umap-plots, fig.height=7, fig.width=10, warning=F, message=F, eval = T}
 
-Idents(seurat) <- 'sample_name'
+Idents(seurat) <- 'replicate_sample_id'
 DimPlot(seurat, reduction = 'UMAP_SCT_rpca', raster = F)
 
 Idents(seurat) <- 'batch'
@@ -442,10 +442,10 @@ DimPlot(seurat, reduction = 'UMAP_SCT_rpca', raster = F)
 
 Cluster composition: compute and visualize per-sample and per-batch abundance distributions for SCT integration.
 ```{r sct-cluster-abundance-plots, fig.height=6, fig.width=16, warning=F, message=F, eval = T}
-prop_table_sct <- as.data.frame(prop.table(table(seurat$sample_name, seurat$SCT_rpca_clusters_0.75), margin = 1))
-sample_batch_map <- unique(seurat@meta.data[, c('sample_name', 'batch')])
-sample_batch_map$sample_name <- as.character(sample_batch_map$sample_name)
-prop_table_sct$batch <- sample_batch_map$batch[match(as.character(prop_table_sct$Var1), sample_batch_map$sample_name)]
+prop_table_sct <- as.data.frame(prop.table(table(seurat$replicate_sample_id, seurat$SCT_rpca_clusters_0.75), margin = 1))
+sample_batch_map <- unique(seurat@meta.data[, c('replicate_sample_id', 'batch')])
+sample_batch_map$replicate_sample_id <- as.character(sample_batch_map$replicate_sample_id)
+prop_table_sct$batch <- sample_batch_map$batch[match(as.character(prop_table_sct$Var1), sample_batch_map$replicate_sample_id)]
 ggplot(prop_table_sct, aes(y = Freq, x = Var2, color = Var1))+geom_point()+theme_classic()
 ggplot(prop_table_sct, aes(y = Freq, x = Var2, color = batch))+geom_boxplot()+geom_point(position = position_jitterdodge(dodge.width = .7, jitter.width = .1))+theme_classic()+
   theme(axis.text.x = element_text(angle = 315, hjust = 0, vjust = 1))+
@@ -497,7 +497,7 @@ plot_doublet_frequency('SCT_rpca_clusters_0.75', 'RPCA SCT')
 ## Differential expression (cluster markers)
 Marker discovery: run bulk-style marker analysis across SCT-integrated clusters.
 ```{r find-cluster-markers-sct, eval = T, warning=F, message=F}
-FindMarkersBulk(seurat, clus_ident = 'SCT_rpca_clusters_0.75', sample_ident = 'marker_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_SCT_integrated_rpca')
+FindMarkersBulk(seurat, clus_ident = 'SCT_rpca_clusters_0.75', sample_ident = 'replicate_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_SCT_integrated_rpca')
 ```
 
 ## Top marker heatmap SCT
@@ -523,12 +523,12 @@ if (!file.exists(markers_sct_csv_path)) {
 
 # LogNormalize Harmony Integration Analysis
 ## Dim reduction plots
-Visual overview: plot Harmony-integrated RNA UMAP colored by sample_name, batch, and cluster identity.
+Visual overview: plot Harmony-integrated RNA UMAP colored by replicate_sample_id, batch, and cluster identity.
 
 ### UMAP plots
 ```{r harmony-rna-umap-plots, fig.height=7, fig.width=10, warning=F, message=F, eval = T}
 
-Idents(seurat) <- 'sample_name'
+Idents(seurat) <- 'replicate_sample_id'
 DimPlot(seurat, reduction = 'UMAP_RNA_harmony', raster = F)
 
 Idents(seurat) <- 'batch'
@@ -542,10 +542,10 @@ DimPlot(seurat, reduction = 'UMAP_RNA_harmony', raster = F)
 
 Cluster composition: compute and visualize per-sample and per-batch abundance distributions for RNA Harmony integration.
 ```{r harmony-rna-cluster-abundance-plots, fig.height=6, fig.width=16, warning=F, message=F, eval = T}
-prop_table_harmony <- as.data.frame(prop.table(table(seurat$sample_name, seurat$RNA_harmony_clusters_0.75), margin = 1))
-sample_batch_map <- unique(seurat@meta.data[, c('sample_name', 'batch')])
-sample_batch_map$sample_name <- as.character(sample_batch_map$sample_name)
-prop_table_harmony$batch <- sample_batch_map$batch[match(as.character(prop_table_harmony$Var1), sample_batch_map$sample_name)]
+prop_table_harmony <- as.data.frame(prop.table(table(seurat$replicate_sample_id, seurat$RNA_harmony_clusters_0.75), margin = 1))
+sample_batch_map <- unique(seurat@meta.data[, c('replicate_sample_id', 'batch')])
+sample_batch_map$replicate_sample_id <- as.character(sample_batch_map$replicate_sample_id)
+prop_table_harmony$batch <- sample_batch_map$batch[match(as.character(prop_table_harmony$Var1), sample_batch_map$replicate_sample_id)]
 ggplot(prop_table_harmony, aes(y = Freq, x = Var2, color = Var1))+geom_point()+theme_classic()
 ggplot(prop_table_harmony, aes(y = Freq, x = Var2, color = batch))+geom_boxplot()+geom_point(position = position_jitterdodge(dodge.width = .7, jitter.width = .1))+theme_classic()+
   theme(axis.text.x = element_text(angle = 315, hjust = 0, vjust = 1))+
@@ -598,7 +598,7 @@ plot_doublet_frequency('RNA_harmony_clusters_0.75', 'Harmony log-norm')
 Marker discovery: run bulk-style marker analysis across RNA Harmony clusters.
 ```{r find-cluster-markers-harmony-rna, eval = T, warning=F, message=F}
 seurat <- JoinLayers(seurat, assay = 'RNA')
-FindMarkersBulk(seurat, clus_ident = 'RNA_harmony_clusters_0.75', sample_ident = 'marker_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_RNA_integrated_harmony')
+FindMarkersBulk(seurat, clus_ident = 'RNA_harmony_clusters_0.75', sample_ident = 'replicate_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_RNA_integrated_harmony')
 ```
 
 ## Top marker heatmap RNA Harmony
@@ -623,10 +623,10 @@ if (!file.exists(markers_harmony_csv_path)) {
 
 # SCT Harmony Integration Analysis
 ## Dim reduction plots
-Visual overview: plot SCT Harmony-integrated UMAP colored by sample_name, batch, and cluster identity.
+Visual overview: plot SCT Harmony-integrated UMAP colored by replicate_sample_id, batch, and cluster identity.
 ```{r harmony-sct-umap-plots, fig.height=7, fig.width=10, warning=F, message=F, eval = T}
 
-Idents(seurat) <- 'sample_name'
+Idents(seurat) <- 'replicate_sample_id'
 DimPlot(seurat, reduction = 'UMAP_SCT_harmony', raster = F)
 
 Idents(seurat) <- 'batch'
@@ -640,10 +640,10 @@ DimPlot(seurat, reduction = 'UMAP_SCT_harmony', raster = F)
 
 Cluster composition: compute and visualize per-sample and per-batch abundance distributions for SCT Harmony integration.
 ```{r harmony-sct-cluster-abundance-plots, fig.height=6, fig.width=16, warning=F, message=F, eval = T}
-prop_table_sct_harmony <- as.data.frame(prop.table(table(seurat$sample_name, seurat$SCT_harmony_clusters_0.75), margin = 1))
-sample_batch_map <- unique(seurat@meta.data[, c('sample_name', 'batch')])
-sample_batch_map$sample_name <- as.character(sample_batch_map$sample_name)
-prop_table_sct_harmony$batch <- sample_batch_map$batch[match(as.character(prop_table_sct_harmony$Var1), sample_batch_map$sample_name)]
+prop_table_sct_harmony <- as.data.frame(prop.table(table(seurat$replicate_sample_id, seurat$SCT_harmony_clusters_0.75), margin = 1))
+sample_batch_map <- unique(seurat@meta.data[, c('replicate_sample_id', 'batch')])
+sample_batch_map$replicate_sample_id <- as.character(sample_batch_map$replicate_sample_id)
+prop_table_sct_harmony$batch <- sample_batch_map$batch[match(as.character(prop_table_sct_harmony$Var1), sample_batch_map$replicate_sample_id)]
 ggplot(prop_table_sct_harmony, aes(y = Freq, x = Var2, color = Var1))+geom_point()+theme_classic()
 ggplot(prop_table_sct_harmony, aes(y = Freq, x = Var2, color = batch))+geom_boxplot()+geom_point(position = position_jitterdodge(dodge.width = .7, jitter.width = .1))+theme_classic()+
   theme(axis.text.x = element_text(angle = 315, hjust = 0, vjust = 1))+
@@ -695,7 +695,7 @@ plot_doublet_frequency('SCT_harmony_clusters_0.75', 'Harmony SCT')
 ## Differential expression (cluster markers)
 Marker discovery: run bulk-style marker analysis across SCT Harmony clusters.
 ```{r find-cluster-markers-harmony-sct, eval = T, warning=F, message=F}
-FindMarkersBulk(seurat, clus_ident = 'SCT_harmony_clusters_0.75', sample_ident = 'marker_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_SCT_integrated_harmony')
+FindMarkersBulk(seurat, clus_ident = 'SCT_harmony_clusters_0.75', sample_ident = 'replicate_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_SCT_integrated_harmony')
 ```
 
 ## Top marker heatmap SCT Harmony
@@ -817,8 +817,8 @@ if (has_hto || has_adt) {
 
 ```{r hto-summary-integrated, eval='HTO' %in% Assays(seurat), fig.height=6, fig.width=10, warning=F, message=F}
 if ('HTO_class' %in% colnames(seurat@meta.data)) {
-  cat('HTO classification counts by sample:\n')
-  print(table(seurat$sample_name, seurat$HTO_class))
+  cat('HTO classification counts by library:\n')
+  print(table(seurat$library_id, seurat$HTO_class))
 } else {
   cat('HTO assay present but HTO_class metadata not found; skipping HTO summary.\n')
 }
@@ -861,7 +861,7 @@ if (is.na(cluster_col)) {
 }
 
 VlnPlot(seurat, features = adt_features[seq_len(min(6, length(adt_features)))],
-        assay = 'ADT_DSB', layer = 'data', group.by = 'sample_name', pt.size = 0, ncol = 2) &
+        assay = 'ADT_DSB', layer = 'data', group.by = 'replicate_sample_id', pt.size = 0, ncol = 2) &
   theme(legend.position = 'none')
 ```
 

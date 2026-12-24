@@ -114,7 +114,7 @@ if (!file.exists(merged_path)) {
 
 seurat <- readRDS(merged_path)
 message('Loaded merged object: ', merged_path)
-validate_marker_groups(seurat@meta.data)
+validate_replicate_groups(seurat@meta.data)
 
 DefaultAssay(seurat) <- 'RNA'
 merged_changed <- rna_layers_need_join(seurat[['RNA']])
@@ -132,7 +132,7 @@ message('Autodetected species: ', species)
 
 # Harmonize metadata fields expected by this report.
 meta_cols <- colnames(seurat@meta.data)
-required_meta <- c('batch', 'sample_name')
+required_meta <- c('batch', 'replicate_sample_id')
 missing_meta <- setdiff(required_meta, meta_cols)
 if (length(missing_meta) > 0L) {
   stop(
@@ -192,13 +192,13 @@ seurat$percent.Ribosomal <- if (length(ribosomal_features) > 0L) {
   rep(0, ncol(seurat))
 }
 
-VlnPlot(seurat, features = 'percent.Ribosomal', group.by = 'sample_name', pt.size = 0, log = TRUE)+
+VlnPlot(seurat, features = 'percent.Ribosomal', group.by = 'replicate_sample_id', pt.size = 0, log = TRUE)+
   NoLegend()+
   theme_minimal()+
   theme(axis.text.x = element_text(angle = 315, hjust = 0, vjust= 1),
         axis.title.x = element_blank())
 
-VlnPlot(seurat, features = 'percent.mt', group.by = 'sample_name', pt.size = 0, log = TRUE)+
+VlnPlot(seurat, features = 'percent.mt', group.by = 'replicate_sample_id', pt.size = 0, log = TRUE)+
   NoLegend()+
   theme_minimal()+
   theme(axis.text.x = element_text(angle = 315, hjust = 0, vjust= 1),
@@ -215,7 +215,7 @@ qc.metrics |>
   geom_point() +
   scale_color_viridis_c()+
   theme_minimal()+
-  facet_wrap(~sample_name)
+  facet_wrap(~replicate_sample_id)
 
 qc.metrics |>
   dplyr::arrange(percent.Ribosomal) |>
@@ -223,7 +223,7 @@ qc.metrics |>
   geom_point() +
   scale_color_viridis_c()+
   theme_minimal()+
-  facet_wrap(~sample_name)+
+  facet_wrap(~replicate_sample_id)+
   scale_x_log10() +
   scale_y_log10()
 
@@ -233,7 +233,7 @@ qc.metrics |>
   geom_point() +
   scale_color_viridis_c()+
   theme_minimal()+
-  facet_wrap(~sample_name)
+  facet_wrap(~replicate_sample_id)
 
 qc.metrics |>
   dplyr::arrange(percent.mt) |>
@@ -241,7 +241,7 @@ qc.metrics |>
   geom_point() +
   scale_color_viridis_c()+
   theme_minimal()+
-  facet_wrap(~sample_name)+
+  facet_wrap(~replicate_sample_id)+
   scale_x_log10() +
   scale_y_log10()
 ```
@@ -267,7 +267,7 @@ qc.metrics |>
   geom_point(size=0.5) +
   geom_abline(slope = coef(complexity.lm)[2], intercept = coef(complexity.lm)[1]) +
   scale_colour_gradient2(low="blue2",mid="grey",high="red2")+
-  facet_wrap(~sample_name)+
+  facet_wrap(~replicate_sample_id)+
   theme_minimal()
 ```
 
@@ -276,7 +276,7 @@ qc.metrics |>
 qc.metrics |>
   ggplot(aes(x=complexity_diff, y=percent.Ribosomal, color = percent.mt)) +
   geom_point(size=1)+
-  facet_wrap(~sample_name)+
+  facet_wrap(~replicate_sample_id)+
   scale_color_viridis_c()+
   theme_minimal()
 ```
@@ -285,7 +285,7 @@ qc.metrics |>
 # Dim reduction plots
 Visualize log-normalization and SCT embeddings colored and split by batch and sample name.
 ```{r dim-reduction-plots, fig.height=7, fig.width=10, message=FALSE, warning=F}
-for (id_col in c('batch', 'sample_name')) {
+for (id_col in c('batch', 'replicate_sample_id')) {
   if (id_col %in% colnames(seurat@meta.data)) {
     Idents(seurat) <- id_col
     print(DimPlot(seurat, reduction = 'PCA_RNA_merged', raster = F) + ggtitle(paste('RNA PCA by', id_col)))
@@ -306,10 +306,10 @@ print(DimPlot(seurat, reduction = 'UMAP_SCT_merged', group.by = 'SCT_merged_clus
 Plot per-sample and per-batch cluster abundance distributions for RNA and SCT cluster assignments.
 ```{r abundance-plots, fig.height=6, fig.width=16, message=F, warning=FALSE}
 plot_abundance <- function(cluster_col, method_label) {
-  prop_sample <- as.data.frame(prop.table(table(seurat$sample_name, seurat[[cluster_col]][, 1]), margin = 1))
-  sample_batch <- unique(seurat@meta.data[, c('sample_name', 'batch')])
-  prop_sample$sample_name <- prop_sample$Var1
-  prop_sample_batch <- merge(prop_sample, sample_batch, by = 'sample_name', all.x = TRUE, sort = FALSE)
+  prop_sample <- as.data.frame(prop.table(table(seurat$replicate_sample_id, seurat[[cluster_col]][, 1]), margin = 1))
+  sample_batch <- unique(seurat@meta.data[, c('replicate_sample_id', 'batch')])
+  prop_sample$replicate_sample_id <- prop_sample$Var1
+  prop_sample_batch <- merge(prop_sample, sample_batch, by = 'replicate_sample_id', all.x = TRUE, sort = FALSE)
 
   list(
     sample_plot = ggplot(prop_sample, aes(y = Freq, x = Var2, color = Var1)) +
@@ -318,8 +318,8 @@ plot_abundance <- function(cluster_col, method_label) {
       theme_classic() +
       theme(axis.text.x = element_text(angle = 315, hjust = 0, vjust = 1)) +
       ylab('Frequency') +
-      ggtitle(paste(method_label, 'abundance by sample_name')) +
-      labs(color = 'sample_name'),
+      ggtitle(paste(method_label, 'abundance by replicate_sample_id')) +
+      labs(color = 'replicate_sample_id'),
     batch_plot = ggplot(prop_sample_batch, aes(y = Freq, x = Var2, color = batch, fill = batch)) +
       geom_boxplot(aes(group = interaction(Var2, batch)), alpha = 0.15, outlier.shape = NA,
                    position = position_dodge(width = .8)) +
@@ -343,13 +343,13 @@ print(sct_abundance_plots$batch_plot)
 
 # LISI
 Compute LISI (Local Inverse Simpson's Index) scores from RNA and SCT PCA spaces, or reuse a verified checkpoint when resuming.
-LISI quantifies local neighborhood diversity for metadata labels (here: batch and sample_name) around each cell.
+LISI quantifies local neighborhood diversity for metadata labels (here: batch and replicate_sample_id) around each cell.
 Higher LISI means stronger local mixing across label groups (typically less batch/sample separation), while lower LISI means neighborhoods are dominated by fewer labels (stronger separation).
 In practice, consistently low batch-LISI with clear batch-segregated embeddings suggests technical batch effects and supports trying integration, while moderate/high batch-LISI with biologically coherent clustering suggests integration may be unnecessary.
 ```{r compute-lisi, warning=F, message=TRUE}
 pca_rna <- seurat@reductions$PCA_RNA_merged@cell.embeddings
 pca_sct <- seurat@reductions$PCA_SCT_merged@cell.embeddings
-label_columns <- c('batch', 'sample_name')
+label_columns <- c('batch', 'replicate_sample_id')
 lisi_inputs <- list(
   RNA = pca_rna[, 1:30, drop = FALSE],
   SCT = pca_sct[, 1:30, drop = FALSE],
@@ -382,7 +382,7 @@ Use these plots to compare RNA vs SCT normalization in terms of local batch/samp
 for (method in c('RNA', 'SCT')) {
   lisi_df <- lisi[[method]]
   reduction_name <- if (method == 'RNA') 'UMAP_RNA_merged' else 'UMAP_SCT_merged'
-  for (lisi_col in c('batch', 'sample_name')) {
+  for (lisi_col in c('batch', 'replicate_sample_id')) {
     if (lisi_col %in% colnames(lisi_df)) {
       feature_name <- paste0('lisi_', tolower(method), '_', lisi_col)
       seurat[[feature_name]] <- lisi_df[[lisi_col]]
@@ -451,8 +451,8 @@ for (feature_name in qc_features) {
 # Differential expression (cluster markers)
 Run pseudobulk-style cluster marker discovery for log-norm and SCT cluster labels.
 ```{r differential-expression-markers, warning=F, message=F}
-FindMarkersBulk(seurat, clus_ident = 'RNA_merged_clusters', sample_ident = 'marker_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_merged_LogNormalize')
-FindMarkersBulk(seurat, clus_ident = 'SCT_merged_clusters', sample_ident = 'marker_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_merged_SCT')
+FindMarkersBulk(seurat, clus_ident = 'RNA_merged_clusters', sample_ident = 'replicate_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_merged_LogNormalize')
+FindMarkersBulk(seurat, clus_ident = 'SCT_merged_clusters', sample_ident = 'replicate_sample_id', n_top_genes = 15, assay = 'RNA', out_dir = 'FindMarkersBulk_merged_SCT')
 ```
 
 ## Top marker heatmap log-norm

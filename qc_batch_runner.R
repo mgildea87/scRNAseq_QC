@@ -74,7 +74,7 @@ print_usage_and_exit <- function(status = 0L) {
     "  --run_integration <TRUE/FALSE> Run integration and render integration report after successful merge [default: FALSE]\n",
     "  --integration_template <path> Path to integrate_RNA.Rmd [default: same dir as script]\n",
     "  --integration_only <TRUE/FALSE> Run only integration from existing merged_QC.rds [default: FALSE]\n",
-    "  --integration_level <hash-tag|sample|batch> Integration grouping level [default: Sample]\n",
+    "  --integration_level <hash-tag|sample|batch> Integration grouping: replicate sample, library, or batch [default: Sample]\n",
     "  --use_cellbender <TRUE/FALSE> Use cellbender_filtered.h5 as filtered input [default: FALSE]\n",
     "  --use_soupx <TRUE/FALSE> Apply SoupX ambient RNA correction [default: FALSE]\n",
     "  --hto_method <HTODemux|hashedDrops> Hashtag demultiplexing method; sample-sheet hto_method row overrides [default: HTODemux]\n",
@@ -454,7 +454,10 @@ merge_sample_rds <- function(samples_df, output_dir) {
     obj <- readRDS(rds_paths[[i]])
     obj$library_id <- samples_df$sample_name[[i]]
     obj$batch <- samples_df$batch[[i]]
-    obj$marker_sample_id <- marker_groups_for_library(
+    if ("marker_sample_id" %in% colnames(obj@meta.data)) {
+      obj[["marker_sample_id"]] <- NULL
+    }
+    obj$replicate_sample_id <- replicate_groups_for_library(
       obj@meta.data, samples_df$sample_name[[i]], samples_df$use_hashtag[[i]]
     )
     # Hashtagged libraries already carry per-cell sample identity (HTO_sample /
@@ -484,7 +487,7 @@ merge_sample_rds <- function(samples_df, output_dir) {
       merge.data = TRUE
     )
   }
-  validate_marker_groups(merged_obj@meta.data)
+  validate_replicate_groups(merged_obj@meta.data)
 
   merged_rds <- file.path(output_dir, "merged_QC.rds")
   message("Saving merged object: ", merged_rds)
